@@ -1,7 +1,7 @@
 #include "merge_rules.h"
 #include "gamedata_manager.h"
-#include "utils.h"
 #include "logging.h"
+#include "utils.h"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -11,9 +11,9 @@
 
 namespace fs = std::filesystem;
 
-int8_t era_merge_mode = -1; // tracks what era to merge all nations into, -1 = no merging, 0 = disable, 1 = EA, 2 = MA, 3 = LA
-uint32_t mod_file_number = 1;   // tracks the current mod number being processed
-uint32_t mod_dir_number = 1;    // tracks the current mod directory number being processed, this is to properly name and track image files
+int8_t era_merge_mode = -1;   // tracks what era to merge all nations into, -1 = no merging, 0 = disable, 1 = EA, 2 = MA, 3 = LA
+uint32_t mod_file_number = 1; // tracks the current mod number being processed
+uint32_t mod_dir_number = 1;  // tracks the current mod directory number being processed, this is to properly name and track image files
 
 bool prereading_block = false; // tracks if we are currently in a block that needs to be read ahead for proper processing
 
@@ -42,8 +42,9 @@ int next_id_for_type[ID_TYPE_COUNT];
 int next_id_for_type_start_of_file[ID_TYPE_COUNT];
 std::vector<int> id_found_in_file[ID_TYPE_COUNT];    // tracks ids found in current file
 std::vector<int> id_remapped_in_file[ID_TYPE_COUNT]; // tracks target ids corresponding to found ids
-int last_claimed_id_for_type[ID_TYPE_COUNT]; // track the last id that was claimed for each type, some commands need the last claimed id to properly do some action (remapping a spell) so we track the last one gotten by claim_new_id
-int8_t last_of_item_monster = -1;                    // tracks the last id selection type (ITEMS or MONSTERS)
+int last_claimed_id_for_type[ID_TYPE_COUNT]; // track the last id that was claimed for each type, some commands need the last claimed id to properly do some action (remapping a spell) so we track the
+                                             // last one gotten by claim_new_id
+int8_t last_of_item_monster = -1;            // tracks the last id selection type (ITEMS or MONSTERS)
 int copy_base_spell = -3; // tracks if new spell is used to copy basegame spell, -3 indicates not tracking anything, -2 indicates #newspell being found, -1 indicates a name being used instead, any non
                           // negative id indicates the target of #copyspell after #newspell
 std::string copy_base_spell_name = "";
@@ -58,6 +59,8 @@ std::string current_name = "";
 
 // enchantment/summon tracking
 int8_t current_modification_is_special_spell = -1; // tracks if the current modification is for a special spell, -1 = no, 0 = enchantment, 1 = monster summon/polymorph
+
+std::unordered_set<int> reserved_enchantment_event_ids; // tracks which ids have been reserved for enchantments/events so that #id can assign the same new id to both of them
 
 /*
  * We rename all resource files to include the mod directory, either directly or in the subdirectory. This prevents conflicts between mods
@@ -92,7 +95,6 @@ void handle_resource(std::string &line, std::ofstream *output_file) {
   }
   line.insert(end_of_filename, "_" + mod_id);
   (*output_file) << line;
-
 }
 
 void handle_era_line(std::string &line, std::ofstream *output_file) {
@@ -333,7 +335,7 @@ void set_global_flags(uint8_t type, uint8_t action, uint8_t special, const std::
 int claim_new_id(int id, uint8_t type, bool pre_assigned = false, std::string line = "") {
   int new_id;
   // check if given id was found during prescanning and assign accordingly
-  // we are not prescanning certain types like enchantments, because their order should not matter
+  // order of enchantments and events does not matter
   auto found_it = found_ids[type].find(abs(id));
   // only utilize pre_assigned if there is no id, enchantments and events are not scanned so we filter them out
   if (((pre_assigned && id == INT32_MAX) || found_it != found_ids[type].end()) && type != ENCHANTMENTS && type != EVENTS) {
@@ -341,10 +343,11 @@ int claim_new_id(int id, uint8_t type, bool pre_assigned = false, std::string li
     // if something referenced an id before creation, it will already have been assigned and not get found here
     if (new_id_queue[type].empty()) {
       if (id == INT32_MAX) {
-        warning_logger << "Command found that provides no id assigns new id even though all ids for type " << type_to_string.find(type)->second << " were already assigned, this likely just means that a different command referencing some at that point uninitialized id was used before this one." << "\n";
+        warning_logger << "Command found that provides no id assigns new id even though all ids for type " << type_to_string.find(type)->second
+                       << " were already assigned, this likely just means that a different command referencing some at that point uninitialized id was used before this one." << "\n";
       } else {
-      warning_logger << "Mod targets id outside base game range without initializing it for type " << type_to_string.find(type)->second << " with id " << id
-                     << ", this is probably a modding error but should not break anything." << "\n";
+        warning_logger << "Mod targets id outside base game range without initializing it for type " << type_to_string.find(type)->second << " with id " << id
+                       << ", this is probably a modding error but should not break anything." << "\n";
       }
       new_id = next_id_for_type[type]++;
     } else {
@@ -362,9 +365,16 @@ int claim_new_id(int id, uint8_t type, bool pre_assigned = false, std::string li
     // should only happen if something references an id that is not defined in the mod, or it targets a basegame id that the modinspector has no entry for, but just in case we claim a new id
     if (type != ENCHANTMENTS && type != EVENTS) {
       warning_logger << "Claiming new id for id " << abs(id) << " of type " << type_to_string.find(type)->second
-                     << " that was not found during prescanning, this means the id is neither a basegame id nor was defined in this mod file. This most likely means, that there is a typo or it was forgotten. This probably causes something to not work as intended by the mod author, but behave similar to the unmerged mod"
+                     << " that was not found during prescanning, this means the id is neither a basegame id nor was defined in this mod file. This most likely means, that there is a typo or it was "
+                        "forgotten. This probably causes something to not work as intended by the mod author, but behave similar to the unmerged mod"
                      << "\n";
       warning_logger << "Line: " << line << "\n";
+    }
+    // skipping is fine because neither of these types require being inorder
+    // skip over reserved ids for enchantments and events, could be multiple in a row so we loop until we find a non reserved one
+    while ((type == ENCHANTMENTS || type == EVENTS) && reserved_enchantment_event_ids.find(next_id_for_type[type]) != reserved_enchantment_event_ids.end()) {
+      debug_logger << "Skipping reserved id " << next_id_for_type[type] << " for type " << type_to_string.find(type)->second << "\n";
+      next_id_for_type[type]++; // skip over reserved id
     }
     new_id = next_id_for_type[type]++;
     id_found_in_file[type].push_back(id);        // track that we used this id
@@ -374,7 +384,7 @@ int claim_new_id(int id, uint8_t type, bool pre_assigned = false, std::string li
   if (id < 0) {
     return -new_id;
   }
-  last_claimed_id_for_type[type] = new_id;           // track last claimed id for this type
+  last_claimed_id_for_type[type] = new_id; // track last claimed id for this type
   return new_id;
 }
 
@@ -484,8 +494,8 @@ void remap_new_id_in_line(std::string &line, uint8_t type, std::ofstream *output
   if (start == std::string::npos || found_ids[type].find(name) != found_ids[type].end()) {
     debug_logger << "No ID found in line." << "\n";
     int new_id = claim_new_id(id, type, pre_assined, line); // We don't care for the specific new id here, INT32_MAX indicates no id found,
-                                                     // even if it exists if it was referenced by something else before (should be rare though)
-    (*output_file) << line << " " << new_id;         // write line with new id appended
+                                                            // even if it exists if it was referenced by something else before (should be rare though)
+    (*output_file) << line << " " << new_id;                // write line with new id appended
     return;
   }
   // check if id has already been assigned and simply replace in case it has
@@ -689,12 +699,6 @@ void handle_damage_command(std::string &line, std::ofstream *output_file) {
   } else {
     type = MONSTERS;
   }
-  int remapped_id;
-  if (id == INT32_MAX) {
-    remapped_id = INT32_MAX;
-  } else {
-    remapped_id = get_remapped_id(id, type);
-  }
 
   if (current_modification_is_special_spell == ENCHANTMENT_SPELL) {
     // handle as enchantment
@@ -709,15 +713,23 @@ void handle_damage_command(std::string &line, std::ofstream *output_file) {
     insert_special_spell(current_id, current_name, SUMMON_SPELL);
     handle_possible_montag(line, MONSTERS, output_file);
 
-  } else if (remapped_id != INT32_MAX) {
-    // std::cout << "Handling #damage as monster." << "\n";
-    warning_logger << "#damage value overlaps with monster id, this might be a coincidence or missed case, if it is the latter, please report this. Enable 'DEBUG' logging for more information"
-                   << "\n";
-    warning_logger << "Line: " << line << "\n";
-    (*output_file) << line;
   } else {
-    // just write line as is
-    (*output_file) << line;
+    int remapped_id;
+    if (id == INT32_MAX) {
+      remapped_id = INT32_MAX;
+    } else {
+      remapped_id = get_remapped_id(id, type);
+    }
+    if (remapped_id != INT32_MAX) {
+      // std::cout << "Handling #damage as monster." << "\n";
+      warning_logger << "#damage value overlaps with monster id, this might be a coincidence or missed case, if it is the latter, please report this. Enable 'DEBUG' logging for more information"
+                     << "\n";
+      warning_logger << "Line: " << line << "\n";
+      (*output_file) << line;
+    } else {
+      // just write line as is
+      (*output_file) << line;
+    }
   }
 }
 
@@ -727,6 +739,7 @@ void handle_action(std::string &trimmed_line, const std::string &command, uint8_
     remap_new_id_in_line(trimmed_line, id_type, &target_file, true);
     break;
   case REMAP_ID:
+  case ENCHANTMENT_EVENT_ID_ASSIGNMENT: // edge case that just needs to remap at this point
     remap_id_in_line(trimmed_line, id_type, &target_file);
     break;
   case AMBIGUOUS:
@@ -815,11 +828,11 @@ void handle_dm_file(const std::string &file_path, const fs::path &target_path) {
           debug_logger << "Starting block handling for command: " << command << "\n";
           current_pos = dm_file.tellg();
           if (!line.empty() && line.back() == '\r') {
-              // File uses \r\n line endings
-              current_pos -= std::streamoff(line.length() + 2);
+            // File uses \r\n line endings
+            current_pos -= std::streamoff(line.length() + 2);
           } else {
-              // File uses \n line endings
-              current_pos -= std::streamoff(line.length() + 1);
+            // File uses \n line endings
+            current_pos -= std::streamoff(line.length() + 1);
           }
           prereading_block = true;
           debug_logger << "Current position saved: " << current_pos << "\n";
@@ -881,43 +894,75 @@ void handle_dm_file(const std::string &file_path, const fs::path &target_path) {
   target_file.close();
 }
 
+/*
+ *  Edgecase for #id command that assigns a new id for either of event and enchantment at whichever is larger and reserves it for the other one
+ */
+void prescan_handle_double_assignment(const std::tuple<int, std::size_t, std::size_t> id_info) {
+  //  we can immediately assign stuff because the order does not matter for ENCHANTMENTS and EVENTS
+  const int id = std::get<0>(id_info);
+  debug_logger << "Prescan found #id command, doing double assignment: " << id << "\n";
+  // no sense cheking if this is a basegame id because apparently it can start very low?
+  // new id
+  debug_logger << "Adding new reserved id for both enchantments and events: " << id << "\n";
+  const int next_enchantment_id = next_id_for_type[ENCHANTMENTS];
+  const int next_event_id = next_id_for_type[EVENTS];
+  // immediately add both to remap and reserve
+  int larger_id;
+  if (next_enchantment_id > next_event_id) {
+    larger_id = next_id_for_type[ENCHANTMENTS]++;
+  } else {
+    larger_id = next_id_for_type[EVENTS]++;
+  }
+  reserved_enchantment_event_ids.insert(larger_id);
+  id_found_in_file[ENCHANTMENTS].push_back(id);           // track that we used this id
+  id_remapped_in_file[ENCHANTMENTS].push_back(larger_id); // track the new id assigned
+  id_found_in_file[EVENTS].push_back(id);                 // track that we used this id
+  id_remapped_in_file[EVENTS].push_back(larger_id);       // track the new id assigned
+}
+
 void prescan_handle_command(std::string &line, std::tuple<int, std::size_t, std::size_t> id_info, const std::string &command) {
-    int id = std::get<0>(id_info);
-    uint8_t id_type = std::get<0>(command_map.find(command)->second);
-    debug_logger << "Prescan found command: " << command << "\n";
-    // extract id
-    std::tuple<std::string, std::size_t, std::size_t> str_info = get_string_from_line(line);
-    std::string name = std::get<0>(str_info);
-    if (id != INT32_MAX) {
-      // check if this id targets the basegame or has already been found
-      if (abs(id) >= next_id_for_type_base[id_type] && found_ids[id_type].find(abs(id)) == found_ids[id_type].end()) {
-        // new id
-        debug_logger << "Prescan treating command as NEW_ID for id: " << id << "\n";
-        int new_id = next_id_for_type[id_type]++;
-        debug_logger << "Prescan assigned new ID: " << new_id << "\n";
-        new_id_queue[id_type].push(new_id);
-        found_ids[id_type].insert(abs(id));
-      } else {
-        debug_logger << "Prescan treating command as REMAP_ID for id: " << id << ", nothing to be done here.\n";
-      }
-    } else if (name != "") {
-      // check if this name targets the basegame or has already been found
-      // transform name to lowercase to since the game is case insensitive in this regard
-      std::transform(name.begin(), name.end(), name.begin(), ::tolower);
-      if (found_ids[id_type].find(name) != found_ids[id_type].end() && get_current_of_type(name, id_type) != nullptr) {
-        // new id
-        debug_logger << "Prescan treating command as NEW_ID for name: " << name << "\n";
-        int new_id = next_id_for_type[id_type]++;
-        debug_logger << "Prescan assigned new ID: " << new_id << "\n";
-        new_id_queue[id_type].push(new_id);
-        found_ids[id_type].insert(name);
-      }
-    } else {
-      debug_logger << "Prescan treating command as NEW_ID with no id or name, just assigning new ID without tracking: " << line << "\n";
+  int id = std::get<0>(id_info);
+  uint8_t id_type = std::get<0>(command_map.find(command)->second);
+  debug_logger << "Prescan found command: " << command << "\n";
+
+  if (id_type == ENCHANTMENTS || id_type == EVENTS) {
+    error_logger << "Prescan found command: " << command << " which is not allowed to be used in prescan, exiting." << "\n";
+    exit(1);
+  }
+
+  // extract id
+  std::tuple<std::string, std::size_t, std::size_t> str_info = get_string_from_line(line);
+  std::string name = std::get<0>(str_info);
+  if (id != INT32_MAX) {
+    // check if this id targets the basegame or has already been found
+    if (abs(id) >= next_id_for_type_base[id_type] && found_ids[id_type].find(abs(id)) == found_ids[id_type].end()) {
+      // new id
+      debug_logger << "Prescan treating command as NEW_ID for id: " << id << "\n";
       int new_id = next_id_for_type[id_type]++;
       debug_logger << "Prescan assigned new ID: " << new_id << "\n";
       new_id_queue[id_type].push(new_id);
+      found_ids[id_type].insert(abs(id));
+    } else {
+      debug_logger << "Prescan treating command as REMAP_ID for id: " << id << ", nothing to be done here.\n";
     }
+  } else if (name != "") {
+    // check if this name targets the basegame or has already been found
+    // transform name to lowercase to since the game is case insensitive in this regard
+    std::transform(name.begin(), name.end(), name.begin(), ::tolower);
+    if (found_ids[id_type].find(name) != found_ids[id_type].end() && get_current_of_type(name, id_type) != nullptr) {
+      // new id
+      debug_logger << "Prescan treating command as NEW_ID for name: " << name << "\n";
+      int new_id = next_id_for_type[id_type]++;
+      debug_logger << "Prescan assigned new ID: " << new_id << "\n";
+      new_id_queue[id_type].push(new_id);
+      found_ids[id_type].insert(name);
+    }
+  } else {
+    debug_logger << "Prescan treating command as NEW_ID with no id or name, just assigning new ID without tracking: " << line << "\n";
+    int new_id = next_id_for_type[id_type]++;
+    debug_logger << "Prescan assigned new ID: " << new_id << "\n";
+    new_id_queue[id_type].push(new_id);
+  }
 }
 
 /*
@@ -942,42 +987,66 @@ void prescan_mod_file(const std::string &file_path) {
     return;
   }
   std::string line;
-  while (std::getline(dm_file, line)) {
-    debug_logger << "Prescan processing line: " << line << "\n";
-    // preprocess line
-    std::tuple<std::string, std::string> preprocessed = preprocess_line(line);
-    std::string trimmed_line = std::get<0>(preprocessed);
-    debug_logger << "Prescan trimmed line: " << trimmed_line << "\n";
+  // do multiple passes for different commands
+  for (int pass = 0; pass < NUM_PRESCAN_PASSES; ++pass) {
+    while (std::getline(dm_file, line)) {
+      debug_logger << "Prescan processing line: " << line << "\n";
+      // preprocess line
+      std::tuple<std::string, std::string> preprocessed = preprocess_line(line);
+      std::string trimmed_line = std::get<0>(preprocessed);
+      debug_logger << "Prescan trimmed line: " << trimmed_line << "\n";
 
-    // get command
-    std::size_t command_end = trimmed_line.find_first_of(" \t\n");
-    std::string command;
-    command = trimmed_line.substr(0, command_end);
-    auto it = command_map.find(command);
+      // get command
+      std::size_t command_end = trimmed_line.find_first_of(" \t\n");
+      std::string command;
+      command = trimmed_line.substr(0, command_end);
+      auto it = command_map.find(command);
 
-    if (it != command_map.end()) {
-      uint8_t action = std::get<1>(it->second);
-      std::tuple<int, std::size_t, std::size_t> id_info = get_id_from_line(trimmed_line);
+      if (it != command_map.end()) {
+        uint8_t action = std::get<1>(it->second);
+        std::tuple<int, std::size_t, std::size_t> id_info = get_id_from_line(trimmed_line);
 
-      switch (action) {
-      case NEWSPELL:
-      case NEWITEM: {
-        // both these cases can not take an id as argument but will simply ignore it if present, as this number can be below the minimum id for the type, we just remove it
-        id_info = std::make_tuple(INT32_MAX, std::string::npos, std::string::npos);
-        prescan_handle_command(trimmed_line, id_info, command);
-        break;
-      }
-      case NEW_ID:
-      case AMBIGUOUS: {
-        prescan_handle_command(trimmed_line, id_info, command);
-        break;
-      }
-      default: {
-        // nothing to do
-        break;
-      }
+        switch (pass) {
+        case ENCHANTMENT_EVENT_PRESCAN: {
+          switch (action) {
+          case ENCHANTMENT_EVENT_ID_ASSIGNMENT: { // edge case for #id command that claims both an event and enchantment id
+            prescan_handle_double_assignment(id_info);
+            break;
+          }
+          default: {
+            // nothing to do
+            break;
+          }
+          }
+          break;
+        }
+
+        case GENERAL_ID_PRESCAN: {
+          switch (action) {
+          case NEWSPELL:
+          case NEWITEM: {
+            // both these cases can not take an id as argument but will simply ignore it if present, as this number can be below the minimum id for the type, we just remove it
+            id_info = std::make_tuple(INT32_MAX, std::string::npos, std::string::npos);
+            prescan_handle_command(trimmed_line, id_info, command);
+            break;
+          }
+          case NEW_ID:
+          case AMBIGUOUS: {
+            prescan_handle_command(trimmed_line, id_info, command);
+            break;
+          }
+          default: {
+            // nothing to do
+            break;
+          }
+          }
+        }
+        }
       }
     }
+    // reset file pointer to beginning for next pass
+    dm_file.clear();
+    dm_file.seekg(0, std::ios::beg);
   }
   dm_file.close();
   for (int i = 0; i < ID_TYPE_COUNT; ++i) {
@@ -985,6 +1054,7 @@ void prescan_mod_file(const std::string &file_path) {
   }
 }
 
+// TODO: make better warning system for when it crashes because multiple dm files exist in the same mod
 /*
  * Copies the contents of a single mod directory to the target path.
  * @param mod_dir The path to the mod directory to copy from.
@@ -1012,7 +1082,8 @@ void copy_single_mod(const std::string &mod_dir, const std::string &target_path,
     // copy directories as they contain the sprites
     if (entry.is_directory()) {
       debug_logger << "Copying: " << entry.path() << "\n";
-      fs::copy(entry.path(), fs::path(target_path) / (entry.path().filename().stem().string() + "_mod" + std::to_string(mod_dir_number) + entry.path().extension().string()), fs::copy_options::recursive | fs::copy_options::skip_existing);
+      fs::copy(entry.path(), fs::path(target_path) / (entry.path().filename().stem().string() + "_mod" + std::to_string(mod_dir_number) + entry.path().extension().string()),
+               fs::copy_options::recursive | fs::copy_options::skip_existing);
       continue;
     }
     // dm files require specific handling including id remapping
@@ -1035,6 +1106,7 @@ void copy_single_mod(const std::string &mod_dir, const std::string &target_path,
   }
   mod_dir_number++; // increment mod number for unique icon naming
   check_max_id_violation(next_id_for_type);
+  check_target_id_overlap(id_found_in_file, id_remapped_in_file);
 }
 
 void copy_all_mods(Arg_Parser parser, const std::vector<std::string> &mod_dirs, const std::string &target_path, std::vector<std::string> &dmfile_process_order) {

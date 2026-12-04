@@ -37,6 +37,7 @@
 #define NEWITEM 11 // #newitem has no id so we replace it with #selectitem and a new id
 #define ERA 12  // #era command, merge era that certain nations start in
 #define IMG_FILE 13
+#define ENCHANTMENT_EVENT_ID_ASSIGNMENT 14 // #id command inside events needs its own event id but also corresponds to an enchantment id at the same time, needs to reserve the SAME new id for both during prescan
 
 
 // special case constants, for when a command should expand one of the earlier ones but do an additional special thing
@@ -51,6 +52,12 @@
 
 #define NO_FLAGS 0    // for special because simple NOTHING will be true for all flags
 #define NOTHING UINT8_MAX
+
+// Prescan passes
+// if more get added maybe make a small rule table which needs to happen before which so that broken orders are automatically rejected
+#define NUM_PRESCAN_PASSES 2    // increment when adding new prescan passes
+#define ENCHANTMENT_EVENT_PRESCAN 0     // needs to happen before GENERAL_ID_PRESCAN
+#define GENERAL_ID_PRESCAN 1
 
 
 // special spell types for enchantment/monster summon tracking

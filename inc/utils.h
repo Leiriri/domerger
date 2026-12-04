@@ -1,4 +1,5 @@
 
+#include <vector>
 #include <algorithm>
 #include <tuple>
 #include <string>
@@ -31,6 +32,11 @@ std::tuple<std::string, std::string> preprocess_line(const std::string &line);
  * Outputs error messages if any id type exceeds the maximum id for that type, takes the current id table as an argument.
  */
 void check_max_id_violation(int current_id_table[]);
+
+/*
+  * Outputs error messages if any id type overlaps within the target id table
+  */
+void check_target_id_overlap(std::vector<int> id_found_in_file[], std::vector<int> id_remapped_in_file[]);
 
 
 

@@ -96,3 +96,30 @@ void check_max_id_violation(int current_id_table[]) {
     }
   }
 }
+
+void check_target_id_overlap(std::vector<int> id_found_in_file[], std::vector<int> id_remapped_in_file[]) {
+  // throw an error if any 2 keys in the id_remapped_in_file point to the same value
+  for (int i = 0; i < ID_TYPE_COUNT; ++i) {
+    std::unordered_set<int> seen_ids;
+    for (const auto &id : id_remapped_in_file[i]) {
+      if (seen_ids.find(id) != seen_ids.end()) {
+        error_logger << "Multiple ids in mod remapped to the same new id ("<< id <<") for type " << type_to_string.find(i)->second << ", this is not allowed." << "\n";
+        // print matching ids in id_found_in_file for all of them
+        // get all relevant positions of id in id_remapped_in_file[i]
+        std::vector<std::size_t> positions;
+        for (std::size_t j = 0; j < id_remapped_in_file[i].size(); ++j) {
+          if (id_remapped_in_file[i][j] == id) {
+            positions.push_back(j);
+          }
+        }
+        error_logger << "Matching ids in mod: ";
+        for (const auto &pos : positions) {
+          error_logger << id_found_in_file[i][pos] << " ";
+        }
+        error_logger << "\n";
+        exit(1);
+      }
+      seen_ids.insert(id);
+    }
+  }
+}

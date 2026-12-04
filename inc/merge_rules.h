@@ -370,7 +370,7 @@ static const std::unordered_map<std::string, std::tuple<uint8_t, uint8_t, uint8_
     {"#code", std::make_tuple(EVENTS, REMAP_ID, NO_FLAGS)},
     {"#code2", std::make_tuple(EVENTS, REMAP_ID, NO_FLAGS)},
     {"#resetcode", std::make_tuple(EVENTS, REMAP_ID, NO_FLAGS)},
-    {"#id", std::make_tuple(EVENTS, REMAP_ID, NO_FLAGS)},
+    {"#id", std::make_tuple(EVENTS, ENCHANTMENT_EVENT_ID_ASSIGNMENT, NO_FLAGS)}, //TODO: this needs to claim a new enchantment and event id at the same id
     {"#codedelay", std::make_tuple(EVENTS, REMAP_ID, NO_FLAGS)},
     {"#codedelay2", std::make_tuple(EVENTS, REMAP_ID, NO_FLAGS)},
     {"#resetcodedelay", std::make_tuple(EVENTS, REMAP_ID, NO_FLAGS)},
