@@ -83,6 +83,23 @@ static const std::unordered_map<std::uint8_t, std::string> type_to_string = {
     {EVENTS, "events"}
 };
 
+static const int next_id_for_type_base[ID_TYPE_COUNT] = {
+    149,  // sound
+    882,  // Weapons, modding manual now lists the minimum as 1000 but the lower range is still sometimes used, current minimum is 882
+    296,  // Armor, modding manual now lists the minimum as 400 but the lower range is still sometimes used, current minimum is 296
+    4113, // Monsters, modding manual now lists the minimum as 5000 but the lower range is still sometimes used, current minimum is 4113, #newmonster minimum seems to be enforced tough and simply
+          // replacing it with #selectmonster messes up sprites
+    160,  // Nametypes
+    1466, // Spells, modding manual now lists the minimum as 2000 but the lower range is still sometimes used, current minimum is 1466
+    199,  // Enchantments
+    529,  // Items, modding manual now lists the minimum as 700 but some mods still use lower id ranges, 529 is the current highest item id so this is
+    1404, // Magic Sites, modding manual now lists the minimum as 1700 but some mods still use lower id ranges, 1404 is the current highest magic site id so this is fine
+    134,  // Nations, modding manual now lists the minimum as 150 but some mods still use lower id ranges, 134 is the current highest nation id so this is fine
+    124,  // Poptypes
+    999,  // Montag
+    299   // Event codes, these are actually negative ids but we just add the sign when adding them in
+};
+
 
 
 // contains #effect ids that cause spells to be enchantments, need to also check against basegame spells because they are sometimes copied

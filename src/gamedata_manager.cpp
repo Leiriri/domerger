@@ -11,6 +11,7 @@
 #include <fstream>
 #include <variant>
 #include <vector>
+#include <stacktrace>
 
 
 
@@ -20,6 +21,12 @@ DualMap<std::tuple<int, std::string>> basegame_id_name_map[ID_TYPE_COUNT];
 
 // LOWTODO: if spells are replaced without remapping them, new spells that reference them will still count as summon/polymorph (should be very rare though)
 std::unordered_set<std::variant<int, std::string>> special_spell_ids[2]; // 0 enchantment, 1 monster summon/polymorph
+
+//TODO: nations can be referenced through names sometimes, 
+// nation names seem to not be unique, for example "T'ien Ch'i" exists twice, once for EA and once for MA
+//TODO: if nations reference nation nbr 69 "T'ien Ch'i" in MA, it currently gets replaced by the EA one 22. This should not be the case
+// TODO: Maybe don't remap nation ids when targetting base game or something
+//TODO: seems like it only remaps e.g. 69 to 22 when that nation was altered or something (at least not everywhere and this seems most likely)
 
 /*
  * Takes two parameters to identify the old and new ids/names

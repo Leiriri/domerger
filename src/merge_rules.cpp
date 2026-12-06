@@ -17,22 +17,6 @@ uint32_t mod_dir_number = 1;  // tracks the current mod directory number being p
 
 bool prereading_block = false; // tracks if we are currently in a block that needs to be read ahead for proper processing
 
-int next_id_for_type_base[ID_TYPE_COUNT] = {
-    149,  // sound
-    882,  // Weapons, modding manual now lists the minimum as 1000 but the lower range is still sometimes used, current minimum is 882
-    296,  // Armor, modding manual now lists the minimum as 400 but the lower range is still sometimes used, current minimum is 296
-    4113, // Monsters, modding manual now lists the minimum as 5000 but the lower range is still sometimes used, current minimum is 4113, #newmonster minimum seems to be enforced tough and simply
-          // replacing it with #selectmonster messes up sprites
-    160,  // Nametypes
-    1466, // Spells, modding manual now lists the minimum as 2000 but the lower range is still sometimes used, current minimum is 1466
-    199,  // Enchantments
-    529,  // Items, modding manual now lists the minimum as 700 but some mods still use lower id ranges, 529 is the current highest item id so this is
-    1404, // Magic Sites, modding manual now lists the minimum as 1700 but some mods still use lower id ranges, 1404 is the current highest magic site id so this is fine
-    134,  // Nations, modding manual now lists the minimum as 150 but some mods still use lower id ranges, 134 is the current highest nation id so this is fine
-    124,  // Poptypes
-    999,  // Montag
-    299   // Event codes, these are actually negative ids but we just add the sign when adding them in
-};
 
 std::queue<int> new_id_queue[ID_TYPE_COUNT]; // tracks new ids assigned during preprocessing, when assigning an id found by preprocessing we pop from this queue, this makes sure ids are assigned in
                                              // contiguous order (e.g.: otherwise remapping a not already assigned #copyspell might break this order)
@@ -721,7 +705,6 @@ void handle_damage_command(std::string &line, std::ofstream *output_file) {
       remapped_id = get_remapped_id(id, type);
     }
     if (remapped_id != INT32_MAX) {
-      // std::cout << "Handling #damage as monster." << "\n";
       warning_logger << "#damage value overlaps with monster id, this might be a coincidence or missed case, if it is the latter, please report this. Enable 'DEBUG' logging for more information"
                      << "\n";
       warning_logger << "Line: " << line << "\n";

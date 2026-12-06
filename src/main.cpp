@@ -3,6 +3,7 @@
 #include "merge_rules.h"
 #include <filesystem>
 #include <vector>
+//TODO: maybe add a special comment that prevents a line from being processed or something
 
 std::vector<std::string> get_workshop_mod_dirs(const std::string &dom_path) {
   // add all directories in dom_path to a vector and return it
